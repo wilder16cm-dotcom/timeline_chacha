@@ -14,7 +14,7 @@ import updateDoc from './api/update-doc.js'
 import duplicateDoc from './api/duplicate-doc.js'
 import deleteDoc from './api/delete-doc.js'
 
-const variables = ['DATABASE_URL', 'GEMINI_API_KEY', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET',
+const variables = ['DB_URL', 'DATABASE_URL', 'GEMINI_API_KEY', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET',
   'GOOGLE_REFRESH_TOKEN', 'GOOGLE_DRIVE_FOLDER_ID', 'UPLOAD_PIN']
 
 const routes = new Map([

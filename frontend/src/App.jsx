@@ -1,7 +1,30 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
+import './InterfazDocumentaria.css'
+import CargarDocumento from './CargarDocumento.jsx'
+import { claveSesion, vencimientoSesion } from './sesionDocumentaria.js'
+import EditorDialogo from './EditorDialogo.jsx'
+import RegistroDialogo from './RegistroDialogo.jsx'
+import ReporteImpresion from './ReporteImpresion.jsx'
+
+function normalizarTexto(texto) {
+  return (texto ?? '').replace(/\s+/g, '').toLowerCase();
+}
 
 function App() {
-  const [cartas, setCartas] = useState([])
+  const [hash, setHash] = useState(() => location.hash)
+  const [revision, setRevision] = useState(0)
+  const [opcionesCarga, setOpcionesCarga] = useState({ componentes: [], entregables: [] })
+  const [token, setToken] = useState(() => {
+    const guardado = sessionStorage.getItem(claveSesion)
+    return guardado && vencimientoSesion(guardado) > Date.now() ? guardado : null
+  })
+  const isEditor = Boolean(token)
+  const vista = isEditor && hash === '#cargar-documento' ? 'carga' : 'tiempo'
+  const [accesoEditor, setAccesoEditor] = useState(false)
+  const [registroDialogo, setRegistroDialogo] = useState(null)
+  const [menuAbierto, setMenuAbierto] = useState(false)
+  const botonMenu = useRef(null)
+  const [{ cartas, consultaCargada }, setResultado] = useState({ cartas: [], consultaCargada: null })
   const [links, setLinks] = useState([])
   const [filtrosOpciones, setFiltrosOpciones] = useState({ componentes: [], entregables: [] })
   
@@ -15,25 +38,76 @@ function App() {
   const [anexos, setAnexos] = useState([])
 
   useEffect(() => {
-    fetch(`https://timeline-chacha.onrender.com/filtros?componente=${componente}`)
+    if (!token) return
+    const expirar = () => {
+      sessionStorage.removeItem(claveSesion)
+      setRegistroDialogo(null)
+      setToken(null)
+    }
+    const restante = vencimientoSesion(token) - Date.now()
+    if (restante <= 0) {
+      const id = window.setTimeout(expirar, 0)
+      return () => window.clearTimeout(id)
+    }
+    const id = window.setTimeout(expirar, restante)
+    return () => window.clearTimeout(id)
+  }, [token])
+
+  useEffect(() => {
+    const actualizarVista = () => {
+      if (!isEditor && location.hash === '#cargar-documento') {
+        history.replaceState(null, '', '#linea-de-tiempo')
+      }
+      setHash(location.hash)
+    }
+    actualizarVista()
+    window.addEventListener('hashchange', actualizarVista)
+    return () => window.removeEventListener('hashchange', actualizarVista)
+  }, [isEditor])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    fetch('/api/filtros', { signal: controller.signal })
+      .then(res => res.json())
+      .then(setOpcionesCarga)
+      .catch(error => {
+        if (!controller.signal.aborted) console.error('No se pudieron cargar las opciones de documento', error)
+      })
+    return () => controller.abort()
+  }, [revision])
+
+  useEffect(() => {
+    fetch(`/api/filtros?${new URLSearchParams({ componente })}`)
       .then(res => res.json())
       .then(data => setFiltrosOpciones(data))
       
-    fetch('https://timeline-chacha.onrender.com/links')
+    fetch('/api/links')
       .then(res => res.json())
       .then(data => setLinks(data))
-  }, [componente])
+  }, [componente, revision])
+
+  const params = new URLSearchParams();
+  if (componente && componente !== 'Todos') params.append('componente', componente);
+  if (entregable && entregable !== 'Todos') params.append('entregable', entregable);
+  if (busqueda) params.append('busqueda', busqueda);
+  const consultaCartas = `/api/cartas?${params}`;
+  const claveConsulta = `${consultaCartas}|${revision}`;
+  const reporteListo = consultaCargada === claveConsulta;
 
   useEffect(() => {
-    const url = new URL('https://timeline-chacha.onrender.com/cartas');
-    if (componente && componente !== 'Todos') url.searchParams.append('componente', componente);
-    if (entregable && entregable !== 'Todos') url.searchParams.append('entregable', entregable);
-    if (busqueda) url.searchParams.append('busqueda', busqueda);
-
-    fetch(url)
+    const controller = new AbortController();
+    fetch(consultaCartas, { signal: controller.signal })
       .then(res => res.json())
-      .then(data => setCartas(data))
-  }, [componente, entregable, busqueda])
+      .then(data => {
+        if (!controller.signal.aborted && Array.isArray(data)) {
+          setResultado({ cartas: data.reverse(), consultaCargada: claveConsulta });
+        }
+      })
+      .catch(error => {
+        if (!controller.signal.aborted) console.error('No se pudieron cargar las cartas', error);
+      });
+    return () => controller.abort();
+  }, [consultaCartas, claveConsulta]);
 
   const parseDate = (dStr) => {
     if (!dStr) return new Date().getTime();
@@ -43,6 +117,7 @@ function App() {
   };
 
   const cartasConTs = cartas.map(c => ({ ...c, ts: parseDate(c.FECHA_STR) }));
+  const lineaTiempo = [...cartasConTs].sort((a, b) => b.ts - a.ts);
   const minTs = cartasConTs.length > 0 ? Math.min(...cartasConTs.map(c => c.ts)) : 0;
   const maxTs = cartasConTs.length > 0 ? Math.max(...cartasConTs.map(c => c.ts)) : 0;
   const timeRange = maxTs - minTs || 1; 
@@ -66,17 +141,23 @@ function App() {
   const handleSeleccionarDocumento = (carta) => {
     setDocSeleccionado(carta);
     const nroDocLimpiado = carta.NRO_DOC.trim().toUpperCase();
+    if (!nroDocLimpiado) {
+      setPdfActual(null);
+      setAnexos([]);
+      return;
+    }
     const nombrePdfEsperado = `${nroDocLimpiado}.PDF`;
 
-    const matchPrincipal = links.find(l => 
-      (l.Nombre || '').trim().toUpperCase() === nombrePdfEsperado || 
-      (l.Nombre || '').trim().toUpperCase() === nroDocLimpiado
-    );
-
-    const matchAnexos = links.filter(l => 
-      (l.Carpeta || '').trim().toUpperCase() === nroDocLimpiado && 
-      (l.Nombre || '').trim().toUpperCase() !== nombrePdfEsperado &&
-      (l.Nombre || '').trim().toUpperCase() !== nroDocLimpiado
+    const esNombrePrincipal = link => {
+      const nombre = (link.Nombre || '').trim().toUpperCase();
+      return nombre === nombrePdfEsperado || nombre === nroDocLimpiado;
+    };
+    // Las cargas web identifican el principal con CARPETA vacía.
+    const principalCarga = links.find(link => link.Carpeta === '' && esNombrePrincipal(link));
+    const matchPrincipal = principalCarga || links.find(esNombrePrincipal);
+    const matchAnexos = links.filter(link =>
+      (link.Carpeta || '').trim().toUpperCase() === nroDocLimpiado &&
+      (principalCarga || !esNombrePrincipal(link))
     );
 
     if (matchPrincipal && matchPrincipal.URL) {
@@ -91,39 +172,110 @@ function App() {
     setAnexos(matchAnexos);
   };
 
-  const handleDescargarPDF = () => {
-    // Apuntamos al backend para que nos genere el PDF
-    const url = `https://timeline-chacha.onrender.com/reporte-pdf?componente=${encodeURIComponent(componente)}&entregable=${encodeURIComponent(entregable)}`;
-    window.open(url, '_blank');
+  const guardarSesion = nuevoToken => {
+    if (nuevoToken) sessionStorage.setItem(claveSesion, nuevoToken)
+    else {
+      sessionStorage.removeItem(claveSesion)
+      history.replaceState(null, '', '#linea-de-tiempo')
+      setHash('#linea-de-tiempo')
+      setRegistroDialogo(null)
+      setMenuAbierto(false)
+    }
+    setToken(nuevoToken)
+  }
+
+  const refrescarDocumento = destino => {
+    if (destino) {
+      setComponente(destino.componente)
+      setEntregable(destino.entregable)
+      setBusqueda('')
+    }
+    setDocSeleccionado(null)
+    setPdfActual(null)
+    setAnexos([])
+    setRevision(actual => actual + 1)
+  }
+
+  const cerrarConEscape = (event) => {
+    if (event.key === 'Escape' && menuAbierto) {
+      setMenuAbierto(false);
+      botonMenu.current?.focus();
+    }
   };
 
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', width: '100vw', backgroundColor: '#F3F4F6', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
+  return [
+    <div key="interfaz" onKeyDown={cerrarConEscape} className="interfaz-documentaria" style={{ display: 'flex', flexDirection: 'column', height: '100vh', width: '100%', backgroundColor: '#F3F4F6', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
       
       {/* NAVBAR */}
-      <div style={{ backgroundColor: '#1E293B', padding: '12px 24px', display: 'flex', alignItems: 'center', flexShrink: 0, boxShadow: '0 1px 3px rgba(0,0,0,0.1)' }}>
+      <header className="cabecera-documentaria">
+        <button
+          ref={botonMenu}
+          type="button"
+          className="boton-menu"
+          aria-label={menuAbierto ? 'Cerrar menú' : 'Abrir menú'}
+          aria-expanded={menuAbierto}
+          aria-controls="menu-documentario"
+          onClick={() => setMenuAbierto(abierto => !abierto)}
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
+          </svg>
+        </button>
         <h2 style={{ margin: 0, color: '#F8FAFC', fontSize: '1.15rem', whiteSpace: 'nowrap', marginRight: 'auto', letterSpacing: '0.5px' }}>
           CHACHAPOYAS <span style={{ color: '#94A3B8', fontSize: '0.9rem', fontWeight: '400' }}>/ Control Documentario</span>
         </h2>
-        <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
+        {vista === 'tiempo' && <div className="controles-documentarios">
           <input type="text" placeholder="Búsqueda por asunto..." value={busqueda} onChange={(e) => setBusqueda(e.target.value)} style={{ width: '220px', padding: '6px 12px', borderRadius: '4px', border: '1px solid #475569', backgroundColor: '#0F172A', color: 'white', outline: 'none', fontSize: '0.85rem' }} />
           <select value={componente} onChange={(e) => { setComponente(e.target.value); setEntregable('Todos'); }} style={{ width: '160px', padding: '6px 12px', borderRadius: '4px', border: '1px solid #475569', backgroundColor: '#0F172A', color: 'white', outline: 'none', fontSize: '0.85rem' }}>
             {filtrosOpciones.componentes?.map(comp => <option key={comp} value={comp}>{comp}</option>)}
           </select>
-          <select value={entregable} onChange={(e) => setEntregable(e.target.value)} style={{ width: '160px', padding: '6px 12px', borderRadius: '4px', border: '1px solid #475569', backgroundColor: '#0F172A', color: 'white', outline: 'none', fontSize: '0.85rem' }}>
+          <select className="selector-entregable" value={entregable} onChange={(e) => setEntregable(e.target.value)} style={{ width: '160px', padding: '6px 12px', borderRadius: '4px', border: '1px solid #475569', backgroundColor: '#0F172A', color: 'white', outline: 'none', fontSize: '0.85rem' }}>
             {filtrosOpciones.entregables?.map(ent => <option key={ent} value={ent}>{ent}</option>)}
           </select>
           <button 
-            onClick={handleDescargarPDF}
+            onClick={() => window.print()}
+            disabled={!reporteListo}
             style={{ backgroundColor: '#2563EB', color: 'white', border: 'none', padding: '7px 14px', borderRadius: '4px', fontSize: '0.85rem', fontWeight: '600', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', boxShadow: '0 1px 2px rgba(0,0,0,0.1)', transition: 'background-color 0.2s' }}
             onMouseOver={(e) => e.currentTarget.style.backgroundColor = '#1D4ED8'}
             onMouseOut={(e) => e.currentTarget.style.backgroundColor = '#2563EB'}
           >
             📄 Generar PDF
           </button>
-        </div>
-      </div>
+        </div>}
+      </header>
 
+      <div className="area-documentaria">
+        <aside id="menu-documentario" className="menu-documentario" hidden={!menuAbierto}>
+          <nav aria-label="Módulos">
+            <a href="#linea-de-tiempo" aria-current={vista === 'tiempo' ? 'page' : undefined} onClick={() => setMenuAbierto(false)}>
+              Línea de Tiempo
+            </a>
+            {isEditor && <a href="#cargar-documento" aria-current={vista === 'carga' ? 'page' : undefined} onClick={() => setMenuAbierto(false)}>
+              Cargar Documento
+            </a>}
+          </nav>
+          <div>
+            <div className="menu-editor">
+              {isEditor ? <>
+                <span className="menu-editor-activo" role="status">Editor activo</span>
+                <button type="button" onClick={() => guardarSesion(null)}>Salir de Editor</button>
+              </> : <button type="button" onClick={() => setAccesoEditor(true)}>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                  <rect x="5" y="10" width="14" height="11" rx="2" />
+                  <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+                </svg>
+                Modo Editor
+              </button>}
+            </div>
+            <footer>Desarrollado por Wilder Ccopa</footer>
+          </div>
+        </aside>
+
+      {isEditor && <div className="pantalla-carga" hidden={vista !== 'carga'}>
+        <CargarDocumento opciones={opcionesCarga} onGuardado={refrescarDocumento} token={token} onSesion={guardarSesion} />
+      </div>}
+
+      {vista === 'tiempo' && <>
       {/* PLANO LLAVE */}
       <div style={{ backgroundColor: 'white', borderBottom: '1px solid #E5E7EB', padding: '16px 32px', flexShrink: 0 }}>
         
@@ -225,25 +377,30 @@ function App() {
 
 
       {/* ÁREA DE TRABAJO */}
-      <div style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
+      <div className="paneles-documentarios">
         
         {/* PANEL VERTICAL (Invertido: de más nuevo a más viejo) */}
-        <div style={{ width: '35%', minWidth: '420px', backgroundColor: '#FAFAFA', borderRight: '1px solid #E5E7EB', display: 'flex', flexDirection: 'column' }}>
-          <div style={{ flex: 1, overflowY: 'auto', padding: '24px 32px' }}>
-            {[...cartasConTs].sort((a, b) => b.ts - a.ts).map((carta, index) => {
+        <div id="linea-de-tiempo" tabIndex={-1} className="panel-linea-tiempo" style={{ backgroundColor: '#FAFAFA', borderRight: '1px solid #E5E7EB', display: 'flex', flexDirection: 'column' }}>
+          <div className="scroll-documentario" style={{ flex: 1, overflowY: 'auto', padding: '24px 32px' }}>
+            {lineaTiempo.map((carta, index) => {
               const esEnviada = carta.ORIGEN_DOC?.toUpperCase().includes('ENV');
               const esHito = carta.TIPO_EVENTO?.toUpperCase().includes('HITO');
-              const isActive = docSeleccionado && docSeleccionado.NRO_DOC === carta.NRO_DOC;
+              const isActive = docSeleccionado === carta || (carta.ID_REGISTRO && docSeleccionado?.ID_REGISTRO === carta.ID_REGISTRO);
               
               if (esHito) {
+                const asuntoDuplicado = normalizarTexto(carta.NRO_DOC) === normalizarTexto(carta.ASUNTO);
                 return (
                   <div key={index} onClick={() => handleSeleccionarDocumento(carta)} style={{ marginBottom: '24px', padding: '16px', backgroundColor: isActive ? '#FFE4E6' : '#FFF1F2', border: '1px solid #FCA5A5', borderLeft: '4px solid #9F1239', borderRadius: '6px', boxShadow: isActive ? '0 0 0 2px #9F1239' : '0 1px 2px rgba(0,0,0,0.02)', cursor: 'pointer', transition: 'all 0.2s' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
                       <span style={{ fontSize: '0.65rem', fontWeight: '700', color: '#9F1239', letterSpacing: '0.5px' }}>HITO CONTRACTUAL</span>
                       <span style={{ fontSize: '0.7rem', color: '#9F1239', fontWeight: '500' }}>{carta.FECHA_STR}</span>
                     </div>
-                    <div style={{ fontWeight: '600', color: '#881337', fontSize: '0.9rem', marginBottom: '4px' }}>{carta.NRO_DOC}</div>
-                    <div style={{ fontSize: '0.75rem', color: '#9F1239' }}>{carta.ASUNTO}</div>
+                    {carta.NRO_DOC && (
+                      <div style={{ fontWeight: '600', color: '#881337', fontSize: '0.9rem', marginBottom: carta.ASUNTO && !asuntoDuplicado ? '4px' : 0 }}>{carta.NRO_DOC}</div>
+                    )}
+                    {carta.ASUNTO && !asuntoDuplicado && (
+                      <div style={{ fontSize: '0.75rem', color: '#9F1239' }}>{carta.ASUNTO}</div>
+                    )}
                   </div>
                 );
               }
@@ -279,8 +436,13 @@ function App() {
               
               {/* Cabecera del Visor */}
               <div style={{ padding: '12px 20px', borderBottom: '1px solid #E5E7EB', backgroundColor: '#F9FAFB', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <span style={{ fontWeight: '600', color: '#111827', fontSize: '0.9rem' }}>{docSeleccionado.NRO_DOC}</span>
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                  <span style={{ overflowWrap: 'anywhere', fontWeight: '600', color: '#111827', fontSize: '0.9rem' }}>{docSeleccionado.NRO_DOC}</span>
+                  {isEditor && docSeleccionado.ID_REGISTRO && <div className="visor-acciones">
+                    <button type="button" onClick={() => setRegistroDialogo('editar')}>Editar</button>
+                    <button type="button" onClick={() => setRegistroDialogo('duplicar')}>Duplicar</button>
+                    <button type="button" className="visor-eliminar" onClick={() => setRegistroDialogo('eliminar')}>Eliminar</button>
+                  </div>}
                   {pdfActual && !pdfActual.esPrincipal && (
                     <span style={{ fontSize: '0.75rem', color: '#6B7280', backgroundColor: '#E5E7EB', padding: '2px 8px', borderRadius: '12px' }}>
                       Anexo seleccionado
@@ -296,11 +458,11 @@ function App() {
               </div>
 
               {/* Contenedor del Iframe */}
-              <div style={{ flex: 1, minHeight: 0, width: '100%', backgroundColor: '#525659' }}>
+              <div className="marco-visor-pdf">
                 {pdfActual ? (
                   <iframe src={pdfActual.url} style={{ display: 'block', width: '100%', height: '100%', border: 'none' }} title={pdfActual.nombre} />
                 ) : (
-                  <div style={{ flex: 1, height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: '#9CA3AF', backgroundColor: 'white' }}>
+                  <div style={{ flex: 1, height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: '#64748B' }}>
                     <div style={{ fontSize: '2rem', marginBottom: '12px' }}>⚠️</div>
                     <p style={{ margin: 0, fontSize: '0.9rem' }}>No se encontró el enlace en Drive para este documento.</p>
                   </div>
@@ -313,7 +475,7 @@ function App() {
                   <div style={{ fontSize: '0.7rem', fontWeight: '700', color: '#6B7280', marginBottom: '10px', letterSpacing: '0.5px' }}>
                     📎 ANEXOS DISPONIBLES ({anexos.length})
                   </div>
-                  <div style={{ display: 'flex', gap: '10px', overflowX: 'auto', paddingBottom: '6px' }}>
+                  <div className="scroll-documentario" style={{ display: 'flex', gap: '10px', overflowX: 'auto', paddingBottom: '6px' }}>
                     {anexos.map((anx, i) => {
                       let anURL = anx.URL;
                       if (anURL.includes("drive.google.com") && anURL.includes("/view")) anURL = anURL.split("/view")[0] + "/preview";
@@ -344,8 +506,26 @@ function App() {
         </div>
 
       </div>
-    </div>
-  )
+      </>}
+      </div>
+    </div>,
+    accesoEditor && !isEditor && <EditorDialogo key="editor-dialogo" onCerrar={() => setAccesoEditor(false)}
+      onActivar={nuevoToken => { guardarSesion(nuevoToken); setAccesoEditor(false) }}
+    />,
+    isEditor && vista === 'tiempo' && registroDialogo && docSeleccionado && <RegistroDialogo
+      key="registro-dialogo" modo={registroDialogo} carta={docSeleccionado} opciones={opcionesCarga}
+      token={token} onSesion={guardarSesion}
+      onCerrar={() => setRegistroDialogo(null)}
+      onGuardar={resultado => { setRegistroDialogo(null); refrescarDocumento(registroDialogo === 'eliminar' ? null : resultado) }}
+    />,
+    <ReporteImpresion
+      key="reporte"
+      cartas={reporteListo ? lineaTiempo : []}
+      componente={componente}
+      entregable={entregable}
+      listo={reporteListo}
+    />,
+  ]
 }
 
 export default App

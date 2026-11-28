@@ -1,0 +1,77 @@
+.visor-acciones {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.visor-acciones button {
+  padding: 3px 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 5px;
+  color: #1e293b;
+  background: #fff;
+  font: inherit;
+  font-size: .72rem;
+  cursor: pointer;
+}
+
+.visor-acciones button:hover {
+  background: #e2e8f0;
+}
+
+.carga-panel.registro-dialogo {
+  width: min(620px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  color: #1e293b;
+  color-scheme: light;
+  text-align: left;
+  overflow-y: auto;
+}
+
+.registro-dialogo::backdrop {
+  background: rgb(15 23 42 / 54%);
+}
+
+.registro-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.registro-acciones .registro-cancelar {
+  background: #e2e8f0;
+  color: #1e293b;
+}
+
+.carga-nueva-opcion {
+  margin-top: 6px;
+}
+
+@media print {
+  .visor-acciones,
+  .registro-dialogo,
+  .registro-dialogo::backdrop {
+    display: none !important;
+  }
+}
+
+.visor-acciones .visor-eliminar {
+  border-color: #fecaca;
+  background: #fff7f7;
+  color: #991b1b;
+}
+
+.visor-acciones .visor-eliminar:hover {
+  background: #fee2e2;
+}
+
+.registro-acciones .registro-eliminar {
+  background: #991b1b;
+}
+
+.carga-panel.editor-dialogo {
+  max-width: 380px;
+}

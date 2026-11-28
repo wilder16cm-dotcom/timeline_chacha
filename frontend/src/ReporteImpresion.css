@@ -1,0 +1,250 @@
+.reporte-impresion,
+.reporte-altura {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+
+  html,
+  body {
+    color-scheme: light;
+    background: #fff;
+  }
+
+  #root {
+    display: block;
+    width: auto;
+    min-height: 0;
+    margin: 0;
+    border: 0;
+  }
+
+  .interfaz-documentaria {
+    display: none !important;
+  }
+
+  .reporte-impresion {
+    display: block;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .reporte-pagina + .reporte-pagina {
+    page-break-before: always;
+    break-before: page;
+  }
+
+  .reporte-tabla thead {
+    display: table-header-group;
+  }
+}
+
+.reporte-impresion {
+  color: #111827;
+  font: 10pt/1.25 "Helvetica Neue", Helvetica, Arial, sans-serif;
+  letter-spacing: normal;
+  text-align: left;
+}
+
+.reporte-impresion *,
+.reporte-impresion *::before {
+  box-sizing: border-box;
+}
+
+.reporte-medicion {
+  display: block;
+  position: absolute;
+  visibility: hidden;
+  /* Área A4 con margen de seguridad para la escala de impresión de Safari. */
+  width: 174mm;
+}
+
+.reporte-medicion .reporte-altura {
+  display: block;
+  height: 252mm;
+}
+
+.reporte-tabla {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.reporte-tabla th,
+.reporte-tabla td {
+  padding: 0;
+  vertical-align: top;
+}
+
+.reporte-tabla th {
+  padding-bottom: 16px;
+}
+
+.reporte-tabla thead,
+.reporte-tabla tr,
+.reporte-fila,
+.reporte-tarjeta {
+  page-break-inside: avoid;
+  break-inside: avoid;
+}
+
+.reporte-encabezado {
+  padding: 15px 20px;
+  border-radius: 6px;
+  background: #1E293B;
+  text-align: left;
+}
+
+.reporte-encabezado h1,
+.reporte-encabezado h2 {
+  font-family: inherit;
+  font-weight: bold;
+}
+
+.reporte-encabezado h1 {
+  margin: 0;
+  color: #F8FAFC;
+  font-size: 16pt;
+  letter-spacing: 0.5px;
+}
+
+.reporte-encabezado h1 span {
+  color: #94A3B8;
+  font-size: 12pt;
+  font-weight: normal;
+}
+
+.reporte-encabezado h2 {
+  margin: 6px 0 0;
+  color: #CBD5E1;
+  font-size: 10pt;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+.reporte-fila {
+  position: relative;
+}
+
+.reporte-fila:not(.reporte-fila-final)::before {
+  position: absolute;
+  inset: 0 auto 0 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background: #E5E7EB;
+  content: "";
+}
+
+.reporte-evento {
+  position: relative;
+  padding-bottom: 20px;
+}
+
+.reporte-enviada {
+  --acento: #1E3A8A;
+  width: 50%;
+  padding-right: 35px;
+  text-align: right;
+}
+
+.reporte-recibida {
+  --acento: #D97706;
+  width: 50%;
+  margin-left: auto;
+  padding-left: 35px;
+}
+
+.reporte-hito {
+  --acento: #9F1239;
+  width: 75%;
+  margin-inline: auto;
+}
+
+.reporte-tarjeta {
+  padding: 12px 16px;
+  border: 1px solid;
+  border-radius: 6px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 5%);
+  overflow-wrap: anywhere;
+}
+
+.reporte-enviada .reporte-tarjeta {
+  border-color: #BFDBFE;
+  background: #EFF6FF;
+}
+
+.reporte-recibida .reporte-tarjeta {
+  border-color: #FDE68A;
+  background: #FFFBEB;
+}
+
+.reporte-hito .reporte-tarjeta {
+  border-color: #FCA5A5;
+  border-left: 4px solid #9F1239;
+  background: #FFF1F2;
+}
+
+.reporte-marcador {
+  position: absolute;
+  top: 15px;
+  width: 14px;
+  height: 14px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: var(--acento);
+}
+
+.reporte-enviada .reporte-marcador {
+  right: -7px;
+}
+
+.reporte-recibida .reporte-marcador {
+  left: -7px;
+}
+
+.reporte-hito .reporte-marcador {
+  display: block;
+  position: relative;
+  top: auto;
+  margin: 0 auto 10px;
+  border-radius: 0;
+  transform: rotate(45deg);
+}
+
+.reporte-etiqueta {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--acento);
+  font-size: 8pt;
+  letter-spacing: 0.5px;
+}
+
+.reporte-fecha {
+  margin-bottom: 6px;
+  color: #6B7280;
+  font-size: 8.5pt;
+  font-weight: 500;
+}
+
+.reporte-documento {
+  margin-bottom: 4px;
+  font-size: 9.5pt;
+  font-weight: bold;
+}
+
+.reporte-asunto {
+  color: #4B5563;
+  font-size: 8.5pt;
+  line-height: 1.4;
+}
+
+.reporte-hito .reporte-asunto {
+  color: #881337;
+  font-size: 10pt;
+  font-weight: bold;
+}

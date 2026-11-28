@@ -1,5 +1,32 @@
+# Configuración local y credenciales
 .env
+.env.local
+.env.*.local
+.env.*
+client_secret*.json
+credentials*.json
+*service-account*.json
+*service_account*.json
+oauth*.json
+*oauth*credentials*.json
+token*.json
+
+# Dependencias, compilación y despliegue local
+node_modules/
+dist/
+.vercel/
 .venv/
 __pycache__/
 .streamlit/
+
+# Archivos locales, temporales y PDFs de prueba
+.DS_Store
 temporales/
+tmp/
+temp/
+*.tmp
+*.temp
+*.swp
+*.log
+*~
+*.[pP][dD][fF]
